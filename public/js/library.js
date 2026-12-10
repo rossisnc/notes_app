@@ -20,7 +20,8 @@ export async function showLibrary({ openNote, openSettings, syncStatus }) {
     el('div', { class: 'lib-actions' },
       el('button', { class: 'btn primary big', html: icon('plus') + '<span>New note</span>', onclick: () => newNote(null) }),
       el('button', { class: 'btn big', html: icon('folder') + '<span>New folder</span>', onclick: () => newFolder(null) }),
-      el('button', { class: 'btn big', html: icon('scan') + '<span>Import scans</span>', onclick: () => importScans(null) })),
+      el('button', { class: 'btn big', html: icon('scan') + '<span>Import scans</span>', onclick: () => importScans(null) }),
+      el('button', { class: 'btn big', html: icon('starter') + '<span>Starter notebooks</span>', onclick: () => startersSheet() })),
     list,
     status);
   document.getElementById('app').append(root);
@@ -70,10 +71,87 @@ function defaultTitle(bg) {
   return `${day}, ${now.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`;
 }
 
+// ---------------------------------------------------------------- starter notebooks
+// Ready-made folders. Each one remembers a page style, so new notes inside skip the style picker.
+const STARTERS = [
+  { key: 'to-buy', title: '🛒 To-Buy', bg: 'checklists-bright', note: 'Shopping list', hint: '4 Checklists · Bright' },
+  { key: 'recipes', title: '📖 Recipes', bg: 'lined-peach', note: 'Recipe', hint: 'Lined · Peach' },
+  { key: 'meals', title: '🍽️ Meal Planning', bg: 'lemon-week', note: null, hint: 'Lemon Week' },
+  { key: 'to-do', title: '✅ To-Do', bg: 'notes-checklist', note: 'To-do', hint: 'Notes + Checklist' },
+  { key: 'gifts', title: '🎁 Gift Ideas', bg: 'checklists-soft', note: 'Gift ideas', hint: '4 Checklists · Soft' },
+  { key: 'business', title: '💡 Business Ideas', bg: 'lined-lavender', note: 'Idea', hint: 'Lined · Lavender' },
+  { key: 'travel', title: '✈️ Travel Plans', bg: 'blocks', note: 'Trip', hint: 'Blocks' },
+  { key: 'remember', title: '🧠 Remember This', bg: 'lined-stone', note: 'Note', hint: 'Lined · Stone' },
+];
+const PRESELECT = new Set(['to-buy', 'recipes', 'meals']);
+
+/** The nearest folder (this one or above) that has a page style for new notes. */
+function folderStyle(items, parentId) {
+  const byId = new Map(items.map((i) => [i.id, i]));
+  let cur = parentId && byId.get(parentId);
+  let guard = 0;
+  while (cur && guard++ < 50) {
+    if (cur.type === 'folder' && cur.defaultBg) return cur;
+    cur = cur.parentId && byId.get(cur.parentId);
+  }
+  return null;
+}
+
+function starterNoteTitle(folder, bg) {
+  const s = STARTERS.find((x) => x.key === folder.starter);
+  if (!s || !s.note) return defaultTitle(bg);
+  return `${s.note} · ${store.niceDate()}`;
+}
+
+async function startersSheet() {
+  const live = (await store.allItems()).filter((i) => !i.deletedAt);
+  const have = new Set(live.filter((i) => i.type === 'folder' && i.starter).map((i) => i.starter));
+  const chosen = new Set([...PRESELECT].filter((k) => !have.has(k)));
+  const list = el('div', { class: 'starter-list' });
+  const go = el('button', { class: 'btn primary big' });
+  const draw = () => {
+    list.replaceChildren(...STARTERS.map((st) => {
+      const done = have.has(st.key);
+      const on = chosen.has(st.key);
+      return el('button', {
+        class: `starter ${on ? 'on' : ''} ${done ? 'done' : ''}`, role: 'checkbox', 'aria-checked': String(on || done), disabled: done,
+        'aria-label': st.title.replace(/^\S+\s/, ''),
+        onclick: () => { on ? chosen.delete(st.key) : chosen.add(st.key); draw(); },
+      },
+      el('img', { class: 'starter-thumb', src: `/templates/thumbs/${st.bg}.jpg`, alt: '', loading: 'lazy' }),
+      el('span', { class: 'starter-text' }, el('span', { class: 'starter-name' }, st.title),
+        el('span', { class: 'muted small' }, done ? 'Already in your notes' : `Pages: ${st.hint}`)),
+      el('span', { class: 'starter-check', html: on || done ? icon('check', 20) : '' }));
+    }));
+    go.textContent = chosen.size ? `Add ${chosen.size} notebook${chosen.size > 1 ? 's' : ''}` : 'Pick at least one';
+    go.disabled = !chosen.size;
+  };
+  draw();
+  go.addEventListener('click', async () => {
+    const picks = STARTERS.filter((st) => chosen.has(st.key));
+    s.close();
+    for (const st of picks) {
+      const bg = { kind: 'template', id: st.bg };
+      const folder = await store.createFolder({ title: st.title });
+      folder.starter = st.key;
+      folder.defaultBg = bg;
+      await store.saveItem(folder);
+      await store.createNote({ parentId: folder.id, bg, title: starterNoteTitle(folder, bg) });
+      L && L.expanded.add(folder.id);
+    }
+    if (L) saveExpanded();
+    toast(picks.length > 1 ? `Added ${picks.length} notebooks.` : `Added ${picks[0].title}.`);
+  });
+  const s = sheet({ title: 'Starter notebooks', content: el('div', {},
+    el('p', { class: 'muted small' }, 'Ready-made folders, each with its own page style. New notes inside them open straight onto that style. You can rename or delete them like any folder.'),
+    list, el('div', { class: 'row-end' }, go)) });
+}
+
 async function newNote(parentId) {
-  const bg = await pickTemplate({ title: 'New note — pick a page style' });
+  const styled = parentId ? folderStyle(await store.allItems(), parentId) : null;
+  const bg = styled ? styled.defaultBg : await pickTemplate({ title: 'New note — pick a page style' });
   if (!bg) return;
-  const note = await store.createNote({ parentId, bg, title: defaultTitle(bg) });
+  const note = await store.createNote({ parentId, bg, title: styled ? starterNoteTitle(styled, bg) : defaultTitle(bg) });
   if (parentId) { L.expanded.add(parentId); saveExpanded(); }
   L.openNote(note.id);
 }
@@ -121,6 +199,8 @@ async function rowMenu(item) {
     { label: isFolder ? 'New note in this folder' : 'Add a sub-note', value: 'sub-note', icon: 'plus' },
     isFolder ? { label: 'New sub-folder', value: 'sub-folder', icon: 'folder' } : null,
     isFolder ? { label: 'Import scans into this folder', value: 'scan', icon: 'scan' } : null,
+    isFolder ? { label: item.defaultBg ? 'Page style for new notes…' : 'Set a page style for new notes…', value: 'style', icon: 'page' } : null,
+    isFolder && item.defaultBg ? { label: 'Ask me the page style each time', value: 'style-off' } : null,
     !isFolder ? { label: item.due ? `Due ${store.dueLabel(item.due)} · change…` : 'Add a due date…', value: 'due', icon: 'calendar' } : null,
     { label: 'Rename', value: 'rename' },
     { label: 'Move to…', value: 'move' },
@@ -130,7 +210,12 @@ async function rowMenu(item) {
   else if (choice === 'sub-note') newNote(item.id);
   else if (choice === 'sub-folder') newFolder(item.id);
   else if (choice === 'scan') importScans(item.id);
-  else if (choice === 'due') {
+  else if (choice === 'style') {
+    const bg = await pickTemplate({ title: `New notes in "${item.title}" use…` });
+    if (bg) { item.defaultBg = bg; await store.saveItem(item); toast('New notes in this folder will use that page style.'); }
+  } else if (choice === 'style-off') {
+    delete item.defaultBg; await store.saveItem(item); toast("New notes here will ask for a page style.");
+  } else if (choice === 'due') {
     const d = await promptBox('Due date', item.due || '', { type: 'date', ok: 'Save' });
     if (d !== null) await store.setDue(item.id, d || null);
   } else if (choice === 'rename') {
@@ -147,7 +232,9 @@ async function rowMenu(item) {
 // ---------------------------------------------------------------- rendering
 const sorter = (a, b) => {
   if (a.type !== b.type) return a.type === 'folder' ? -1 : 1;
-  if (a.type === 'folder') return a.title.localeCompare(b.title, undefined, { sensitivity: 'base', numeric: true });
+  // ignore a leading emoji (starter notebooks) so folders sort by their words
+  const words = (t) => t.replace(/^[^\p{L}\p{N}]+/u, '');
+  if (a.type === 'folder') return words(a.title).localeCompare(words(b.title), undefined, { sensitivity: 'base', numeric: true });
   return (b.updatedAt || 0) - (a.updatedAt || 0);
 };
 
@@ -173,7 +260,7 @@ async function render() {
   if (!live.length) {
     frag.append(el('div', { class: 'empty' },
       el('p', {}, 'Nothing here yet.'),
-      el('p', { class: 'muted' }, 'Tap "New note" to start writing, or "Import scans" to bring in photos or PDFs of your paper notes.')));
+      el('p', { class: 'muted' }, 'Tap "New note" to start writing, "Starter notebooks" for ready-made To-Buy, Recipes and Meal Planning folders, or "Import scans" to bring in photos or PDFs of your paper notes.')));
   }
   // recently deleted (30 days)
   const cutoff = Date.now() - 30 * 864e5;

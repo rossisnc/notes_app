@@ -15,6 +15,7 @@ It's an installable web app (no App Store). It runs offline on the iPad and back
 - **Scratch-out erase.** Scribble back and forth over ink to delete it. There's also an eraser button.
 - **Shape snapping.** Draw a line, circle, rectangle, triangle or star and hold the Pencil still for a moment.
 - **Undo / redo.** Use the buttons, or tap with two fingers.
+- **Starter notebooks.** One tap adds ready-made folders (To-Buy, Recipes, Meal Planning, To-Do, Gift Ideas, Business Ideas, Travel Plans, Remember This). Each remembers a page style, so new notes inside open straight onto it. Any folder can get one: ⋯ → Set a page style for new notes.
 - **Templates.** Blank, Lined, Lavender, Dark night, Four lists, Weekly planner, Tabbed notebook (tap a tab to jump to that section), plus your own.
 - **Your own templates.** Design in Canva at **1640 × 2360 px**, export PNG or PDF, then New note → Add your own.
 - **Scans.** Import photos or PDFs of paper notes. Each page becomes a page you can write on.

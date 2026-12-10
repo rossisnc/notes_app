@@ -353,6 +353,36 @@ await page.waitForSelector('.library');
 await page.waitForTimeout(300);
 check('removing the last date hides Coming up', (await page.locator('.upcoming').count()) === 0);
 
+// ---- starter notebooks
+await page.screenshot({ path: `${SHOTS}/15-library-buttons.png` });
+await page.click('text=Starter notebooks');
+await page.waitForSelector('.starter-list');
+const preset = await page.locator('.starter.on .starter-name').allInnerTexts();
+await page.click('.starter[aria-label="Gift Ideas"]');
+await page.screenshot({ path: `${SHOTS}/16-starter-notebooks.png` });
+await page.click('.sheet .btn.primary:has-text("Add 4 notebooks")');
+await page.waitForTimeout(800);
+const starterRows = await page.locator('.row .row-title').allInnerTexts();
+check('starter notebooks preselect To-Buy, Recipes, Meal Planning', preset.join('|') === '🛒 To-Buy|📖 Recipes|🍽️ Meal Planning', preset.join('|'));
+check('adding starters makes the folders, each with a first note', ['🛒 To-Buy', '📖 Recipes', '🍽️ Meal Planning', '🎁 Gift Ideas'].every((t) => starterRows.includes(t))
+  && starterRows.some((t) => t.startsWith('Shopping list')) && starterRows.some((t) => t.startsWith('Week of')), starterRows.join('|'));
+await page.screenshot({ path: `${SHOTS}/17-starters-added.png` });
+// a new note in To-Buy skips the picker and uses the checklist page
+await page.click('.row:has-text("🛒 To-Buy") .row-more');
+await page.click('.action:has-text("New note in this folder")');
+await page.waitForSelector('.editor .page img.bg');
+await page.waitForFunction(() => { const i = document.querySelector('.page img.bg'); return i && i.complete && i.naturalWidth > 0; });
+const toBuyBg = await page.evaluate(() => document.querySelector('.page img.bg').getAttribute('src'));
+check('new note in a starter notebook opens on its page style', /checklists-bright/.test(toBuyBg) && (await page.locator('.tpl-grid').count()) === 0, toBuyBg);
+await page.click('[aria-label="Back to notes"]');
+await page.waitForSelector('.library');
+await page.click('text=Starter notebooks');
+await page.waitForSelector('.starter-list');
+const doneCount = await page.locator('.starter.done').count();
+await page.click('.sheet [aria-label="Close"]');
+check('starters already added are marked', doneCount === 4, `done=${doneCount}`);
+await page.waitForTimeout(300);
+
 // ---- tick boxes on the Canva checklist pages
 await newNoteWith('4 Checklists · Bright');
 await page.waitForSelector('.page .tick');
