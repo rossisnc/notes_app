@@ -64,6 +64,39 @@ export function niceDate(d = new Date()) {
   return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
+// ---------- due dates (stored on notes as 'YYYY-MM-DD', local time) ----------
+export function dayStr(d = new Date()) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+export function addDays(str, n) {
+  const [y, m, d] = str.split('-').map(Number);
+  return dayStr(new Date(y, m - 1, d + n));
+}
+export function dueLabel(due, today = dayStr(), { short = false } = {}) {
+  if (!due) return '';
+  if (due === today) return 'Today';
+  if (due === addDays(today, 1)) return 'Tomorrow';
+  if (due === addDays(today, -1)) return 'Yesterday';
+  const [y, m, d] = due.split('-').map(Number);
+  const date = new Date(y, m - 1, d);
+  const opts = short ? { month: 'short', day: 'numeric' } : { weekday: 'short', month: 'short', day: 'numeric' };
+  if (y !== new Date().getFullYear()) opts.year = 'numeric';
+  return date.toLocaleDateString(undefined, opts);
+}
+/** Which "Coming up" group a due date falls in. */
+export function dueGroup(due, today = dayStr()) {
+  if (due < today) return 'Overdue';
+  if (due === today) return 'Today';
+  if (due <= addDays(today, 7)) return 'Next 7 days';
+  return 'Later';
+}
+export async function setDue(id, due) {
+  const item = await getItem(id);
+  if (!item) return;
+  if (due) item.due = due; else delete item.due;
+  return saveItem(item);
+}
+
 export async function createFolder({ parentId = null, title = 'New folder' } = {}) {
   const now = Date.now();
   return saveItem({ id: uid(), type: 'folder', parentId, title, createdAt: now, updatedAt: now });

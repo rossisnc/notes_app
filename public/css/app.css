@@ -87,6 +87,19 @@ mark { background: #ffe58a; color: #1a1a1a; border-radius: 3px; padding: 0 2px; 
 .row.deleted { padding: 0 8px 0 40px; gap: 12px; opacity: .85; }
 .trash-head { display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 18px; padding: 10px 6px; border: 0; border-top: 1px solid var(--line); background: transparent; color: var(--muted); cursor: pointer; font-size: 15px; }
 .trash-head .chev, .trash-head span.chev { width: auto; height: auto; }
+.due-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border-radius: 999px; background: var(--panel-2); color: var(--accent); font-size: 13px; font-weight: 600; white-space: nowrap; }
+.due-chip.overdue { color: #ffb38a; }
+.due-chip.today { background: var(--accent); color: var(--accent-ink); }
+.upcoming { margin: 2px 0 14px; padding: 6px 6px 10px; border-radius: 16px; background: var(--panel); border: 1px solid var(--line); }
+.upcoming-head { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 6px; border: 0; background: transparent; color: var(--text); cursor: pointer; font-size: 17px; font-weight: 600; text-align: left; }
+.upcoming-head .ic { color: var(--accent); }
+.upcoming-head .count { margin-left: auto; color: var(--muted); font-weight: 400; font-size: 15px; }
+.upcoming-group { margin: 8px 8px 2px; font-size: 13px; letter-spacing: .4px; text-transform: uppercase; color: var(--muted); }
+.upcoming-group.overdue { color: #ffb38a; }
+.up-row { display: flex; align-items: center; gap: 6px; border-radius: 12px; }
+.up-row .row-main { min-height: 48px; }
+.up-path { color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 30%; }
+.up-done { display: flex; align-items: center; gap: 4px; height: 36px; padding: 0 10px; border: 1px solid var(--line); border-radius: 10px; background: transparent; color: var(--ok); cursor: pointer; font-size: 14px; flex: none; }
 .empty { text-align: center; padding: 60px 24px; }
 .empty p { margin: 6px 0; }
 .result { display: flex; gap: 12px; width: 100%; text-align: left; padding: 12px 10px; border: 0; border-radius: 12px; background: transparent; cursor: pointer; align-items: flex-start; }
@@ -100,8 +113,16 @@ mark { background: #ffe58a; color: #1a1a1a; border-radius: 3px; padding: 0 2px; 
 .editor { display: flex; flex-direction: column; height: 100%; position: relative; }
 .editor-bar { flex-wrap: wrap; gap: 6px; row-gap: 6px; }
 .tb-left { display: flex; align-items: center; gap: 4px; flex: 1 1 200px; min-width: 0; }
-.title-input { flex: 1; min-width: 80px; height: 42px; border: 0; border-radius: 10px; background: transparent; color: var(--text); font: 600 19px/1 inherit; font-family: inherit; padding: 0 8px; outline: none; text-overflow: ellipsis; }
+.title-input { flex: 1; min-width: 60px; height: 42px; border: 0; border-radius: 10px; background: transparent; color: var(--text); font: 600 19px/1 inherit; font-family: inherit; padding: 0 8px; outline: none; text-overflow: ellipsis; }
 .title-input:focus { background: var(--panel-2); }
+.due-btn { display: flex; align-items: center; gap: 5px; height: 42px; min-width: 42px; justify-content: center; padding: 0 7px; border: 0; border-radius: 12px; background: transparent; color: var(--muted); cursor: pointer; flex: none; white-space: nowrap; font-size: 15px; }
+.due-btn:active { background: var(--panel-2); }
+.due-btn.set { background: var(--panel-2); color: var(--accent); font-weight: 600; }
+.due-btn.overdue { color: #ffb38a; }
+.due-text:empty { display: none; }
+.due-quick { display: flex; gap: 6px; flex-wrap: wrap; }
+.due-quick .btn { flex: 1; justify-content: center; }
+.due-input { min-height: 46px; }
 .tb-tools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .seg { display: flex; align-items: center; gap: 2px; background: var(--panel-2); border-radius: 13px; padding: 2px; }
 .seg .icon-btn { width: 42px; height: 42px; }

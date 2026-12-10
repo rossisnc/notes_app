@@ -313,11 +313,45 @@ await page.click('[aria-label="Paste"]');
 await page.waitForTimeout(900);
 await page.screenshot({ path: `${SHOTS}/12c-pasted-into-other-note.png` });
 check('paste into a different note', (await strokesPerPage())[0] === 1);
+
+// ---- due dates + "Coming up"
+const dayOffset = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+await page.click('.due-btn');
+await page.click('.due-quick .btn:has-text("Tomorrow")');
+await page.waitForTimeout(400);
+const dueText = await page.locator('.due-btn').innerText();
+check('due date set from the note shows in the top bar', /Tomorrow/.test(dueText), dueText);
+const crowded = await page.evaluate(() => { const a = document.querySelector('.due-btn').getBoundingClientRect(); const b = document.querySelector('[aria-label="Pen"]').getBoundingClientRect(); return a.right > b.left && a.top < b.bottom && b.top < a.bottom; });
+check('date button does not overlap the pen tools', !crowded);
+await page.screenshot({ path: `${SHOTS}/13-due-date-in-note.png` });
+await page.click('[aria-label="Back to notes"]');
+await page.waitForSelector('.library .upcoming');
+// give a second note an overdue date from the list's ⋯ menu
+await page.click('.tree > .row:has-text("Grocery list") .row-more');
+await page.click('.action:has-text("Add a due date")');
+await page.waitForSelector('.sheet .text-input[type="date"]');
+await page.fill('.sheet .text-input', dayOffset(-2));
+await page.click('.sheet .btn.primary');
+await page.waitForTimeout(400);
+const groups = await page.locator('.upcoming-group').allInnerTexts();
+const upTitles = await page.locator('.up-row .row-title').allInnerTexts();
+check('Coming up lists dated notes, soonest first, grouped', groups.join('|').toLowerCase() === 'overdue|today'.replace('today', 'next 7 days') && upTitles[0] === 'Grocery list', `${groups.join('|')} / ${upTitles.join('|')}`);
+await page.screenshot({ path: `${SHOTS}/14-coming-up.png` });
+await page.click('.up-row:has-text("Grocery list") .up-done');
+await page.waitForTimeout(400);
+check('Done takes a note off Coming up', (await page.locator('.up-row').count()) === 1);
+await page.locator('.up-row .row-main').first().click();
+await page.waitForSelector('.editor');
+await page.click('.due-btn');
+await page.click('.popover .btn:has-text("Remove due date")');
+await page.waitForTimeout(300);
 await page.click('[aria-label="Pen"]');
 await page.click('[aria-label="Ink color"]');
 await page.click('.palette [aria-label="Black"]');
 await page.click('[aria-label="Back to notes"]');
 await page.waitForSelector('.library');
+await page.waitForTimeout(300);
+check('removing the last date hides Coming up', (await page.locator('.upcoming').count()) === 0);
 
 // ---- tick boxes on the Canva checklist pages
 await newNoteWith('4 Checklists · Bright');

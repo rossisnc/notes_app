@@ -65,6 +65,10 @@ function buildDOM() {
   title.addEventListener('change', async () => { S.note.title = title.value.trim() || S.note.title; await store.saveItem(S.note); });
   title.addEventListener('keydown', (e) => { if (e.key === 'Enter') title.blur(); });
 
+  // due date: a calendar button next to the title; shows the date once one is set
+  const dueText = el('span', { class: 'due-text' });
+  const dueBtn = el('button', { class: 'due-btn', title: 'Due date', html: icon('calendar', 20), onclick: () => duePopover(dueBtn) }, dueText);
+
   const penBtn = iconBtn('pen', 'Pen', () => setTool('pen'));
   const eraserBtn = iconBtn('eraser', 'Eraser', () => setTool('eraser'));
   const selectBtn = iconBtn('lasso', 'Select', () => setTool('select'));
@@ -80,7 +84,7 @@ function buildDOM() {
   const pageNum = el('div', { class: 'page-num' });
 
   const toolbar = el('header', { class: 'toolbar editor-bar' },
-    el('div', { class: 'tb-left' }, iconBtn('back', 'Back to notes', () => closeEditor()), title),
+    el('div', { class: 'tb-left' }, iconBtn('back', 'Back to notes', () => closeEditor()), title, dueBtn),
     el('div', { class: 'tb-tools' },
       el('div', { class: 'seg' }, penBtn, ...sizeBtns),
       el('div', { class: 'seg' }, colorBtn),
@@ -93,6 +97,7 @@ function buildDOM() {
   document.getElementById('app').append(root);
 
   S.root = root; S.pagesEl = pagesEl; S.pageNum = pageNum;
+  S.due = { dueBtn, dueText };
   S.btns = { penBtn, eraserBtn, selectBtn, pasteBtn, sizeBtns, colorBtn, undoBtn, redoBtn };
   S.live = el('canvas', { class: 'live' });
 
@@ -112,6 +117,39 @@ function buildDOM() {
   document.addEventListener('visibilitychange', S.onHide);
   applyLook();
   refreshToolUI();
+  refreshDue();
+}
+
+function refreshDue() {
+  const { dueBtn, dueText } = S.due;
+  const due = S.note.due || '';
+  dueText.textContent = due ? store.dueLabel(due, store.dayStr(), { short: true }) : '';
+  dueBtn.classList.toggle('set', !!due);
+  dueBtn.classList.toggle('overdue', !!due && due < store.dayStr());
+  dueBtn.setAttribute('aria-label', due ? `Due ${store.dueLabel(due)}. Tap to change.` : 'Add a due date');
+}
+
+/** Quick picks, any date (the iPad's own date picker), or remove the date. */
+function duePopover(anchor) {
+  const today = store.dayStr();
+  const input = el('input', { type: 'date', class: 'text-input due-input', 'aria-label': 'Pick a date', value: S.note.due || '' });
+  input.addEventListener('change', () => { if (input.value) { pop.close(); setNoteDue(input.value); } });
+  const quick = (label, day) => el('button', { class: `btn small ${S.note.due === day ? 'primary' : ''}`, onclick: () => { pop.close(); setNoteDue(day); } }, label);
+  const pop = popover(anchor, el('div', { class: 'pop-body' },
+    el('strong', {}, 'Due date'),
+    el('div', { class: 'due-quick' }, quick('Today', today), quick('Tomorrow', store.addDays(today, 1)), quick('Next week', store.addDays(today, 7))),
+    el('label', { class: 'muted small' }, 'Or pick a date:'),
+    input,
+    S.note.due ? el('button', { class: 'btn danger', onclick: () => { pop.close(); setNoteDue(null); } }, 'Remove due date') : null,
+    el('p', { class: 'muted small' }, 'Notes with a date show up in "Coming up" at the top of your notes list.')));
+}
+
+async function setNoteDue(due) {
+  if (!S) return;
+  if (due) S.note.due = due; else delete S.note.due;
+  await store.saveItem(S.note);
+  refreshDue();
+  toast(due ? `Due ${store.dueLabel(due)}. It'll show in "Coming up" on the notes list.` : 'Due date removed.');
 }
 
 function refreshToolUI() {

@@ -121,6 +121,7 @@ async function rowMenu(item) {
     { label: isFolder ? 'New note in this folder' : 'Add a sub-note', value: 'sub-note', icon: 'plus' },
     isFolder ? { label: 'New sub-folder', value: 'sub-folder', icon: 'folder' } : null,
     isFolder ? { label: 'Import scans into this folder', value: 'scan', icon: 'scan' } : null,
+    !isFolder ? { label: item.due ? `Due ${store.dueLabel(item.due)} · change…` : 'Add a due date…', value: 'due', icon: 'calendar' } : null,
     { label: 'Rename', value: 'rename' },
     { label: 'Move to…', value: 'move' },
     { label: 'Delete', value: 'delete', icon: 'trash', danger: true },
@@ -129,7 +130,10 @@ async function rowMenu(item) {
   else if (choice === 'sub-note') newNote(item.id);
   else if (choice === 'sub-folder') newFolder(item.id);
   else if (choice === 'scan') importScans(item.id);
-  else if (choice === 'rename') {
+  else if (choice === 'due') {
+    const d = await promptBox('Due date', item.due || '', { type: 'date', ok: 'Save' });
+    if (d !== null) await store.setDue(item.id, d || null);
+  } else if (choice === 'rename') {
     const t = await promptBox('Rename', item.title);
     if (t && t.trim()) await store.renameItem(item.id, t);
   } else if (choice === 'move') moveDialog(item);
@@ -163,6 +167,8 @@ async function render() {
       if (open && kids.length) walk(item.id, depth + 1);
     }
   };
+  const upcoming = renderUpcoming(live);
+  if (upcoming) frag.append(upcoming);
   walk(null, 0);
   if (!live.length) {
     frag.append(el('div', { class: 'empty' },
@@ -201,10 +207,43 @@ function row(item, depth, kidCount, open, count) {
   },
   el('span', { class: `row-icon ${isFolder ? 'folder' : ''}`, html: icon(isFolder ? 'folder' : 'note', 20) }),
   el('span', { class: 'row-title' }, item.title),
-  el('span', { class: 'row-meta' }, isFolder ? (count ? `${count}` : '') : ago(item.updatedAt)));
+  !isFolder && item.due ? dueChip(item.due) : el('span', { class: 'row-meta' }, isFolder ? (count ? `${count}` : '') : ago(item.updatedAt)));
   return el('div', { class: 'row', role: 'treeitem', style: { paddingLeft: 6 + depth * 26 + 'px' } },
     chev, main,
     iconBtn('more', `Options for ${item.title}`, () => rowMenu(item), { class: 'icon-btn row-more' }));
+}
+
+// ---------------------------------------------------------------- coming up (notes with a due date)
+function dueChip(due) {
+  const today = store.dayStr();
+  return el('span', { class: `due-chip ${due < today ? 'overdue' : ''} ${due === today ? 'today' : ''}`, html: icon('calendar', 14) + `<span>${escapeHTML(store.dueLabel(due))}</span>` });
+}
+
+function renderUpcoming(live) {
+  const dated = live.filter((i) => i.type === 'note' && i.due).sort((a, b) => a.due.localeCompare(b.due) || a.title.localeCompare(b.title));
+  if (!dated.length) return null;
+  const closed = L.expanded.has('__upcoming_closed');
+  const byId = new Map(live.map((i) => [i.id, i]));
+  const box = el('div', { class: 'upcoming' },
+    el('button', { class: 'upcoming-head', 'aria-expanded': String(!closed), onclick: () => { closed ? L.expanded.delete('__upcoming_closed') : L.expanded.add('__upcoming_closed'); saveExpanded(); render(); },
+      html: `<span class="chev ${closed ? '' : 'open'}">${icon('chevron', 16)}</span>${icon('calendar', 20)}<span>Coming up</span><span class="count">${dated.length}</span>` }));
+  if (closed) return box;
+  let group = null;
+  for (const n of dated) {
+    const g = store.dueGroup(n.due);
+    if (g !== group) { group = g; box.append(el('div', { class: `upcoming-group ${g === 'Overdue' ? 'overdue' : ''}` }, g)); }
+    const path = pathOf(n, byId);
+    box.append(el('div', { class: 'up-row' },
+      el('button', { class: 'row-main', onclick: () => L.openNote(n.id) },
+        el('span', { class: 'row-icon', html: icon('note', 20) }),
+        el('span', { class: 'row-title' }, n.title),
+        path ? el('span', { class: 'up-path' }, path) : null,
+        dueChip(n.due)),
+      el('button', { class: 'up-done', 'aria-label': `Done with ${n.title}`, title: 'Done: take the date off',
+        html: icon('check', 16) + '<span>Done</span>',
+        onclick: async () => { await store.setDue(n.id, null); toast(`"${n.title}" is off Coming up.`); } })));
+  }
+  return box;
 }
 
 function toggle(id) {
