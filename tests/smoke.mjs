@@ -259,6 +259,60 @@ const afterDelete = (await readStrokes()).length;
 await page.click('[aria-label="Undo"]');
 await page.waitForTimeout(900);
 check('tap selects, delete removes, undo brings back', tapSelected && afterDelete === 0 && (await readStrokes()).length === 1, `tap=${tapSelected} afterDelete=${afterDelete}`);
+
+// ---- copy / cut / paste (same page, another page, another note)
+const strokesPerPage = () => page.evaluate(async () => {
+  const req = indexedDB.open('braindump');
+  const db = await new Promise((r) => { req.onsuccess = () => r(req.result); });
+  const all = await new Promise((r) => { const q = db.transaction('items').objectStore('items').getAll(); q.onsuccess = () => r(q.result); });
+  const note = all.filter((i) => i.type === 'note').sort((a, b) => b.updatedAt - a.updatedAt)[0];
+  const out = [];
+  for (const id of note.pageIds) out.push(await new Promise((r) => { const q = db.transaction('pages').objectStore('pages').get(id); q.onsuccess = () => r((q.result.strokes || []).length); }));
+  return out;
+});
+const pasteDisabledAtStart = await page.locator('[aria-label="Paste"]').isDisabled();
+st = await readStrokes();
+await page.mouse.click(sb2.x + (st[0].minX + st[0].maxX) / 2 / k, sb2.y + (st[0].minY + st[0].maxY) / 2 / k);
+await page.waitForTimeout(300);
+await page.screenshot({ path: `${SHOTS}/12b-selection-copy-bar.png` });
+await page.click('.sel-bar [aria-label="Copy"]');
+await page.waitForTimeout(200);
+const pasteEnabled = !(await page.locator('[aria-label="Paste"]').isDisabled());
+check('Copy on the selection bar turns on Paste', pasteDisabledAtStart && pasteEnabled, `before=${pasteDisabledAtStart} after=${pasteEnabled}`);
+await page.click('[aria-label="Paste"]');
+await page.waitForTimeout(900);
+const dup = await readStrokes();
+check('paste on the same page makes an offset copy, selected', dup.length === 2 && (dup[1].minX !== dup[0].minX || dup[1].minY !== dup[0].minY) && (await page.locator('.sel-box').count()) === 1,
+  JSON.stringify(dup.map((x) => [x.minX, x.minY])));
+await page.click('[aria-label="Undo"]');
+await page.waitForTimeout(900);
+check('undo removes the pasted copy', (await readStrokes()).length === 1);
+// paste onto a second page
+await page.click('.add-page-end');
+await page.waitForTimeout(900);
+await page.click('[aria-label="Paste"]');
+await page.waitForTimeout(900);
+const perPage = await strokesPerPage();
+check('paste onto another page of the note', perPage.length === 2 && perPage[0] === 1 && perPage[1] === 1, JSON.stringify(perPage));
+// cut from page 2 and paste back on page 1
+await page.click('.sel-bar [aria-label="Cut"]');
+await page.waitForTimeout(900);
+const afterCut = await strokesPerPage();
+await page.locator('.page').first().scrollIntoViewIfNeeded();
+await page.evaluate(() => document.querySelector('.pages').scrollTo({ top: 0 }));
+await page.waitForTimeout(500);
+await page.click('[aria-label="Paste"]');
+await page.waitForTimeout(900);
+const afterPasteBack = await strokesPerPage();
+check('cut removes, paste puts it on the page you are on', afterCut[1] === 0 && afterPasteBack[0] === 2 && afterPasteBack[1] === 0, `${JSON.stringify(afterCut)} → ${JSON.stringify(afterPasteBack)}`);
+// paste into a different note
+await page.click('[aria-label="Back to notes"]');
+await page.waitForSelector('.library');
+await newNoteWith('Lined · Peach');
+await page.click('[aria-label="Paste"]');
+await page.waitForTimeout(900);
+await page.screenshot({ path: `${SHOTS}/12c-pasted-into-other-note.png` });
+check('paste into a different note', (await strokesPerPage())[0] === 1);
 await page.click('[aria-label="Pen"]');
 await page.click('[aria-label="Ink color"]');
 await page.click('.palette [aria-label="Black"]');

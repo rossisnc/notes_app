@@ -45,6 +45,11 @@ const P = {
   up: '<path d="M12 19V5M6 11l6-6 6 6"/>',
   lasso: '<path d="M6.5 14.2C4.4 13.3 3 11.8 3 10c0-3.3 4-6 9-6s9 2.7 9 6-4 6-9 6c-1 0-2-.1-2.9-.3"/><path d="M9.1 15.7c.4 1.5-.3 3-1.8 3.3-1.3.3-2.4-.6-2.4-1.8 0-1.4 1.4-2.2 2.8-1.7"/><path d="M6.2 18.8 5 21.5"/>',
   down: '<path d="M12 5v14M6 13l6 6 6-6"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 00-2-2H6a2 2 0 00-2 2v8a2 2 0 002 2h2"/>',
+  cut: '<circle cx="6" cy="18" r="2.6"/><circle cx="18" cy="18" r="2.6"/><path d="M7.8 16L17 4M16.2 16L7 4"/>',
+  paste: '<path d="M9 4h6v3H9z"/><path d="M15 5h3a1 1 0 011 1v14a1 1 0 01-1 1H6a1 1 0 01-1-1V6a1 1 0 011-1h3"/><path d="M9 12h6M9 16h4"/>',
+  calendar: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>',
+  starter: '<path d="M5 4h11a3 3 0 013 3v13H8a3 3 0 01-3-3z"/><path d="M5 17a3 3 0 013-3h11"/><path d="M10 7.5l.8 1.6 1.7.2-1.3 1.2.4 1.7-1.6-.9-1.6.9.4-1.7-1.3-1.2 1.7-.2z"/>',
 };
 
 export function icon(name, size = 22) {

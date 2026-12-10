@@ -12,6 +12,8 @@ import { importAsPages } from './importer.js';
 
 const HOLD_MS = 550;
 let S = null; // editor state
+// Copied ink. Kept for the whole session (and saved) so it can be pasted into any page of any note.
+let clip = null;
 
 const prefs = { tool: 'pen', color: 'k', size: 1, dim: 1, darkPaper: false };
 
@@ -22,6 +24,7 @@ function savePrefs() { db.setMeta('editorPrefs', { ...prefs }); }
 
 export async function openEditor(noteId, { onClose, pageId } = {}) {
   await loadPrefs();
+  if (!clip) clip = await db.getMeta('inkClipboard', null);
   const note = await store.getItem(noteId);
   if (!note || note.type !== 'note') { toast("Couldn't open that note."); onClose && onClose(); return; }
   const pageList = await store.getPages(note);
@@ -65,6 +68,7 @@ function buildDOM() {
   const penBtn = iconBtn('pen', 'Pen', () => setTool('pen'));
   const eraserBtn = iconBtn('eraser', 'Eraser', () => setTool('eraser'));
   const selectBtn = iconBtn('lasso', 'Select', () => setTool('select'));
+  const pasteBtn = iconBtn('paste', 'Paste', () => pasteClip());
   const sizeBtns = ink.SIZES.map((s, i) => el('button', { class: 'size-btn', 'aria-label': ['Fine', 'Medium', 'Thick'][i], onclick: () => { prefs.size = i; setTool('pen'); } },
     el('span', { class: 'dot', style: { width: [3, 6, 10][i] + 'px', height: [3, 6, 10][i] + 'px' } })));
   const colorBtn = el('button', { class: 'color-btn', 'aria-label': 'Ink color', onclick: () => colorPopover(colorBtn) });
@@ -80,7 +84,7 @@ function buildDOM() {
     el('div', { class: 'tb-tools' },
       el('div', { class: 'seg' }, penBtn, ...sizeBtns),
       el('div', { class: 'seg' }, colorBtn),
-      el('div', { class: 'seg' }, selectBtn, eraserBtn),
+      el('div', { class: 'seg' }, selectBtn, pasteBtn, eraserBtn),
       el('div', { class: 'seg' }, undoBtn, redoBtn),
       el('div', { class: 'seg' }, sunBtn, addBtn, moreBtn)));
 
@@ -89,7 +93,7 @@ function buildDOM() {
   document.getElementById('app').append(root);
 
   S.root = root; S.pagesEl = pagesEl; S.pageNum = pageNum;
-  S.btns = { penBtn, eraserBtn, selectBtn, sizeBtns, colorBtn, undoBtn, redoBtn };
+  S.btns = { penBtn, eraserBtn, selectBtn, pasteBtn, sizeBtns, colorBtn, undoBtn, redoBtn };
   S.live = el('canvas', { class: 'live' });
 
   pagesEl.addEventListener('pointerdown', onDown);
@@ -112,7 +116,8 @@ function buildDOM() {
 
 function refreshToolUI() {
   if (!S) return;
-  const { penBtn, eraserBtn, selectBtn, sizeBtns, colorBtn, undoBtn, redoBtn } = S.btns;
+  const { penBtn, eraserBtn, selectBtn, pasteBtn, sizeBtns, colorBtn, undoBtn, redoBtn } = S.btns;
+  pasteBtn.disabled = !(clip && clip.strokes && clip.strokes.length);
   penBtn.classList.toggle('on', prefs.tool === 'pen');
   eraserBtn.classList.toggle('on', prefs.tool === 'eraser');
   selectBtn.classList.toggle('on', prefs.tool === 'select');
@@ -633,6 +638,9 @@ function setSelection(page, strokes) {
       class: 'sel-color', 'aria-label': p.label, title: p.label, style: { background: ink.colorOf(p.c) },
       onclick: (e) => { e.stopPropagation(); recolorSelection(p.c); },
     })),
+    el('span', { class: 'sel-sep' }),
+    el('button', { class: 'sel-act', 'aria-label': 'Copy', title: 'Copy', html: icon('copy', 20) + '<span>Copy</span>', onclick: (e) => { e.stopPropagation(); copySelection(false); } }),
+    el('button', { class: 'sel-act', 'aria-label': 'Cut', title: 'Cut', html: icon('cut', 20) + '<span>Cut</span>', onclick: (e) => { e.stopPropagation(); copySelection(true); } }),
     el('button', { class: 'sel-del', 'aria-label': 'Delete selection', title: 'Delete', html: icon('trash', 20), onclick: (e) => { e.stopPropagation(); deleteSelection(); } }));
   const layer = el('div', { class: 'sel-layer' }, box, bar);
   m.wrap.append(layer);
@@ -777,6 +785,65 @@ function deleteSelection() {
   clearSelection();
   renderInk(page.id);
   markDirty(page.id);
+}
+
+// ---------------------------------------------------------------- copy / cut / paste
+// Copy (or cut) a selection, then go to any page, in this note or another, and tap Paste.
+function cleanStroke(s) {
+  const { _box, ...r } = s;
+  return { ...r, pts: s.pts.slice() };
+}
+
+function copySelection(cut) {
+  if (!S || !S.sel) return;
+  const strokes = S.sel.strokes.map(cleanStroke);
+  clip = { strokes, box: selBox(strokes), pageId: S.sel.pageId };
+  db.setMeta('inkClipboard', clip);
+  if (cut) deleteSelection();
+  refreshToolUI();
+  toast(cut ? 'Cut. Go to any page or note and tap Paste (clipboard button, top bar).'
+    : 'Copied. Go to any page or note and tap Paste (clipboard button, top bar).', 4200);
+}
+
+/** Where pasted ink should land: same left/right spot, middle of what you can see of the page. */
+export function pastePlacement(box, page, visibleCenterY, samePage) {
+  const bw = box.maxX - box.minX, bh = box.maxY - box.minY;
+  const M = 16;
+  const k = Math.min(1, (page.w - 2 * M) / Math.max(1, bw), (page.h - 2 * M) / Math.max(1, bh));
+  let minX = box.minX, minY = visibleCenterY - (bh * k) / 2;
+  if (samePage && Math.abs(minY - box.minY) < 48) { minX += 48; minY = box.minY + 48; }
+  minX = Math.max(M, Math.min(page.w - M - bw * k, minX));
+  minY = Math.max(M, Math.min(page.h - M - bh * k, minY));
+  return { k, minX, minY };
+}
+
+function pasteClip() {
+  if (!S || !clip || !clip.strokes || !clip.strokes.length) { toast('Nothing copied yet. Select some ink, then tap Copy.'); return; }
+  const page = S.pages.get(S.currentPageId);
+  const m = page && S.mounted.get(page.id);
+  if (!m) return;
+  const rect = m.wrap.getBoundingClientRect();
+  const view = S.pagesEl.getBoundingClientRect();
+  const top = Math.max(rect.top, view.top), bottom = Math.min(rect.bottom, view.bottom);
+  const cy = (((top + bottom) / 2 - rect.top) / rect.height) * page.h;
+  const { k, minX, minY } = pastePlacement(clip.box, page, cy, clip.pageId === page.id);
+  const strokes = clip.strokes.map((s) => {
+    const pts = s.pts.slice();
+    for (let i = 0; i < pts.length; i += 3) {
+      pts[i] = Math.round(minX + (pts[i] - clip.box.minX) * k);
+      pts[i + 1] = Math.round(minY + (pts[i + 1] - clip.box.minY) * k);
+    }
+    const out = { ...s, pts };
+    if (k !== 1) out.s = Math.max(1.5, Math.round(s.s * k * 100) / 100);
+    return out;
+  });
+  page.strokes.push(...strokes);
+  pushUndo({ type: 'add', pageId: page.id, strokes });
+  renderInk(page.id);
+  markDirty(page.id);
+  setTool('select');
+  setSelection(page, strokes);
+  toast('Pasted. Drag it where you want it.');
 }
 
 // ---------------------------------------------------------------- undo / redo
