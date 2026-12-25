@@ -80,6 +80,11 @@ mark { background: #ffe58a; color: #1a1a1a; border-radius: 3px; padding: 0 2px; 
 .row-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 18px; }
 .row-meta { color: var(--muted); font-size: 14px; white-space: nowrap; }
 .row-more { color: var(--muted); }
+.row-grip { color: var(--muted); touch-action: none; cursor: grab; }
+.row-grip.none { visibility: hidden; }
+.tree.sorting .row { transition: transform .15s; }
+.tree.sorting .row:active { background: transparent; }
+.tree.sorting .row.dragging, .tree.sorting .row.dragging:active { transition: none; position: relative; z-index: 2; background: var(--panel-2); box-shadow: 0 6px 18px rgba(0, 0, 0, .35); }
 .chev { width: 34px; height: 46px; border: 0; background: transparent; color: var(--muted); display: flex; align-items: center; justify-content: center; cursor: pointer; flex: none; }
 .chev .ic { transition: transform .15s; }
 .chev.open .ic { transform: rotate(90deg); }

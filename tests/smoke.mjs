@@ -539,6 +539,67 @@ await page.keyboard.press('Escape');
 await page.click('.sheet-head [aria-label="Close"]');
 await page.waitForTimeout(300);
 
+// --- rearrange by dragging
+const titlesIn = (pg, parent) => pg.evaluate((t) => {
+  const rows = [...document.querySelectorAll('.tree > .row[data-id]')];
+  const pid = t ? rows.find((r) => r.querySelector('.row-title').textContent === t).dataset.id : '';
+  return rows.filter((r) => r.dataset.parent === pid).map((r) => r.querySelector('.row-title').textContent);
+}, parent);
+const gripOf = (t) => page.locator('.tree > .row', { has: page.locator('.row-title', { hasText: new RegExp(`^${t}$`) }) }).locator('.row-grip');
+async function dragRow(from, to, past = 12) {
+  await gripOf(from).scrollIntoViewIfNeeded();
+  const a = await gripOf(from).boundingBox();
+  const x = a.x + a.width / 2, y0 = a.y + a.height / 2;
+  await page.mouse.move(x, y0);
+  await page.mouse.down();
+  await page.mouse.move(x, y0 + 5); // an open folder folds up here, so look for the target after
+  const z = await gripOf(to).boundingBox();
+  await page.mouse.move(x, z.y + z.height / 2 + (z.y > a.y ? past : -past), { steps: 12 });
+  await page.waitForTimeout(200);
+  await page.screenshot({ path: `${SHOTS}/17-dragging.png` });
+  await page.mouse.up();
+  await page.waitForTimeout(350);
+}
+await page.evaluate(async () => {
+  const s = await import('/js/store.js');
+  for (const t of ['Zed A', 'Zed B', 'Zed C']) await s.createFolder({ title: t });
+  const p = (await s.allItems()).find((i) => i.title === 'Zed B');
+  for (const t of ['One', 'Two', 'Three']) { await s.createNote({ parentId: p.id, title: t }); await new Promise((r) => setTimeout(r, 5)); }
+});
+await page.waitForTimeout(300);
+await page.locator('.tree > .row:has-text("Zed B") .row-main').click();
+await page.waitForTimeout(200);
+check('untouched lists still sort themselves', (await titlesIn(page, 'Zed B')).join() === 'Three,Two,One');
+const agoBefore = await page.evaluate(async () => { const s = await import('/js/store.js'); return (await s.allItems()).filter((i) => i.type === 'note').map((i) => i.id + s.editedAt(i)).sort().join(); });
+await dragRow('One', 'Three');
+check('drag a note to the top of its folder', (await titlesIn(page, 'Zed B')).join() === 'One,Three,Two', (await titlesIn(page, 'Zed B')).join());
+const zeds = async (pg) => (await titlesIn(pg, '')).filter((t) => t.startsWith('Zed')).join();
+await dragRow('Zed B', 'Zed A');
+check('drag an open folder above another, contents come along', (await zeds(page)) === 'Zed B,Zed A,Zed C' && (await titlesIn(page, 'Zed B')).join() === 'One,Three,Two', await zeds(page));
+await dragRow('Zed B', 'Zed C');
+check('drag an open folder down', (await zeds(page)) === 'Zed A,Zed C,Zed B' && (await titlesIn(page, '')).indexOf('Zed B') === (await titlesIn(page, '')).indexOf('Zed C') + 1, (await titlesIn(page, '')).join());
+const agoAfter = await page.evaluate(async () => { const s = await import('/js/store.js'); return (await s.allItems()).filter((i) => i.type === 'note').map((i) => i.id + s.editedAt(i)).sort().join(); });
+check('rearranging keeps "last changed" times', agoBefore === agoAfter);
+await page.reload();
+await page.waitForSelector('.tree > .row');
+await page.waitForTimeout(300);
+check('order survives closing and reopening', (await zeds(page)) === 'Zed A,Zed C,Zed B' && (await titlesIn(page, 'Zed B')).join() === 'One,Three,Two');
+await page.evaluate(async () => {
+  const s = await import('/js/store.js');
+  const items = await s.allItems();
+  await s.renameItem(items.find((i) => i.title === 'Two').id, 'Two');
+  await new Promise((r) => setTimeout(r, 5));
+  await s.createNote({ parentId: items.find((i) => i.title === 'Zed B').id, title: 'Four' });
+});
+await page.waitForTimeout(300);
+check('editing keeps the order; a new note goes on top', (await titlesIn(page, 'Zed B')).join() === 'Four,One,Three,Two', (await titlesIn(page, 'Zed B')).join());
+await page.screenshot({ path: `${SHOTS}/18-rearranged.png` });
+
+await page.locator('.tree > .row:has-text("Three") .row-more').click();
+await page.click('.action:has-text("Sort this list automatically")');
+await page.waitForTimeout(400);
+check('a list can go back to automatic order', (await titlesIn(page, 'Zed B')).join() === 'Four,Two,Three,One', (await titlesIn(page, 'Zed B')).join());
+
 // backup: set password, push, then a second "device" pulls everything
 await page.click('.sync-status');
 await page.waitForSelector('.settings');
@@ -564,6 +625,7 @@ await mac.waitForSelector('.library');
 await mac.waitForTimeout(800);
 const macRows = await mac.locator('.row').count();
 check('second device restores notes from backup', macRows >= 3, `rows=${macRows}`);
+check('second device gets the same order', (await zeds(mac)) === 'Zed A,Zed C,Zed B', await zeds(mac));
 const wrong = await (await mac.request.post(`${BASE}/api/setup`, { data: { token: 'x'.repeat(64) } })).status();
 check('wrong password rejected once set', wrong === 409);
 

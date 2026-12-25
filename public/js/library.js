@@ -179,7 +179,7 @@ async function moveDialog(item) {
     };
     list.append(el('button', { class: 'move-row', html: icon('notes') + '<span>Top level (not in a folder)</span>', onclick: () => pick(null) }));
     const walk = (pid, depth) => {
-      const kids = items.filter((i) => (i.parentId || null) === pid).sort(sorter);
+      const kids = store.childrenOf(items, pid);
       for (const k of kids) {
         if (k.id === item.id || store.isWithin(items, k.id, item.id)) continue;
         list.append(el('button', { class: 'move-row', style: { paddingLeft: 14 + depth * 22 + 'px' },
@@ -194,6 +194,7 @@ async function moveDialog(item) {
 
 async function rowMenu(item) {
   const isFolder = item.type === 'folder';
+  const handSorted = store.childrenOf(await store.allItems(), item.parentId).some((i) => Number.isFinite(i.order));
   const choice = await actions(item.title, [
     !isFolder ? { label: 'Open', value: 'open', icon: 'note' } : null,
     { label: isFolder ? 'New note in this folder' : 'Add a sub-note', value: 'sub-note', icon: 'plus' },
@@ -204,6 +205,7 @@ async function rowMenu(item) {
     !isFolder ? { label: item.due ? `Due ${store.dueLabel(item.due)} · change…` : 'Add a due date…', value: 'due', icon: 'calendar' } : null,
     { label: 'Rename', value: 'rename' },
     { label: 'Move to…', value: 'move' },
+    handSorted ? { label: 'Sort this list automatically again', value: 'auto-sort' } : null,
     { label: 'Delete', value: 'delete', icon: 'trash', danger: true },
   ]);
   if (choice === 'open') L.openNote(item.id);
@@ -222,6 +224,7 @@ async function rowMenu(item) {
     const t = await promptBox('Rename', item.title);
     if (t && t.trim()) await store.renameItem(item.id, t);
   } else if (choice === 'move') moveDialog(item);
+  else if (choice === 'auto-sort') { await store.sortAutomatically(item.parentId); toast('Back to folders A to Z, then newest notes.'); }
   else if (choice === 'delete') {
     if (await confirmBox(`Delete "${item.title}"${isFolder ? ' and everything in it' : ''}? You can restore it from "Recently deleted" for 30 days.`, { ok: 'Delete', danger: true })) {
       await store.deleteItem(item.id);
@@ -230,27 +233,21 @@ async function rowMenu(item) {
 }
 
 // ---------------------------------------------------------------- rendering
-const sorter = (a, b) => {
-  if (a.type !== b.type) return a.type === 'folder' ? -1 : 1;
-  // ignore a leading emoji (starter notebooks) so folders sort by their words
-  const words = (t) => t.replace(/^[^\p{L}\p{N}]+/u, '');
-  if (a.type === 'folder') return words(a.title).localeCompare(words(b.title), undefined, { sensitivity: 'base', numeric: true });
-  return (b.updatedAt || 0) - (a.updatedAt || 0);
-};
-
 async function render() {
-  if (!L) return;
+  if (!L || L.drag) return; // a drag re-draws the list itself when it ends
   const all = await store.allItems();
+  if (!L || L.drag) return;
   const live = all.filter((i) => !i.deletedAt);
   if (L.query) return renderSearch(live);
   const frag = document.createDocumentFragment();
-  const kidsOf = (pid) => live.filter((i) => (i.parentId || null) === pid).sort(sorter);
+  const kidsOf = (pid) => store.childrenOf(live, pid);
   const countDeep = (id) => kidsOf(id).length;
   const walk = (pid, depth) => {
-    for (const item of kidsOf(pid)) {
+    const group = kidsOf(pid);
+    for (const item of group) {
       const kids = kidsOf(item.id);
       const open = L.expanded.has(item.id);
-      frag.append(row(item, depth, kids.length, open, countDeep(item.id)));
+      frag.append(row(item, depth, kids.length, open, countDeep(item.id), group.length > 1));
       if (open && kids.length) walk(item.id, depth + 1);
     }
   };
@@ -282,7 +279,7 @@ async function render() {
   L.list.replaceChildren(frag);
 }
 
-function row(item, depth, kidCount, open, count) {
+function row(item, depth, kidCount, open, count, canDrag) {
   const isFolder = item.type === 'folder';
   const chev = el('button', {
     class: `chev ${open ? 'open' : ''} ${kidCount ? '' : 'none'}`, 'aria-label': open ? 'Collapse' : 'Expand', html: icon('chevron', 16),
@@ -294,10 +291,118 @@ function row(item, depth, kidCount, open, count) {
   },
   el('span', { class: `row-icon ${isFolder ? 'folder' : ''}`, html: icon(isFolder ? 'folder' : 'note', 20) }),
   el('span', { class: 'row-title' }, item.title),
-  !isFolder && item.due ? dueChip(item.due) : el('span', { class: 'row-meta' }, isFolder ? (count ? `${count}` : '') : ago(item.updatedAt)));
-  return el('div', { class: 'row', role: 'treeitem', style: { paddingLeft: 6 + depth * 26 + 'px' } },
+  !isFolder && item.due ? dueChip(item.due) : el('span', { class: 'row-meta' }, isFolder ? (count ? `${count}` : '') : ago(store.editedAt(item))));
+  return el('div', { class: 'row', role: 'treeitem', 'data-id': item.id, 'data-parent': item.parentId || '', 'data-depth': depth, style: { paddingLeft: 6 + depth * 26 + 'px' } },
     chev, main,
-    iconBtn('more', `Options for ${item.title}`, () => rowMenu(item), { class: 'icon-btn row-more' }));
+    iconBtn('more', `Options for ${item.title}`, () => rowMenu(item), { class: 'icon-btn row-more' }),
+    iconBtn('grip', `Move ${item.title}`, null, {
+      class: `icon-btn row-grip ${canDrag ? '' : 'none'}`, title: 'Drag to rearrange',
+      onpointerdown: (e) => startDrag(e, item.id), onkeydown: (e) => gripKey(e, item.id),
+    }));
+}
+
+// ---------------------------------------------------------------- rearranging (drag the handle at the end of a row)
+/** The rows beside this one, each as a block with whatever is showing inside it. */
+function siblingBlocks(id) {
+  const rows = [...L.list.querySelectorAll(':scope > .row[data-id]')];
+  const me = rows.find((r) => r.dataset.id === id);
+  if (!me) return [];
+  const blocks = [];
+  rows.forEach((r, i) => {
+    if (r.dataset.parent !== me.dataset.parent) return;
+    const els = [r];
+    for (let j = i + 1; j < rows.length && +rows[j].dataset.depth > +r.dataset.depth; j++) els.push(rows[j]);
+    const top = r.getBoundingClientRect().top;
+    blocks.push({ id: r.dataset.id, els, top, height: els[els.length - 1].getBoundingClientRect().bottom - top });
+  });
+  return blocks;
+}
+
+function startDrag(e, id) {
+  if (!L || L.drag || e.button) return;
+  e.preventDefault();
+  const lib = L, list = L.list, grip = e.currentTarget;
+  let blocks = siblingBlocks(id);
+  const from = blocks.findIndex((b) => b.id === id);
+  if (from < 0 || blocks.length < 2) return;
+  let me = blocks[from], min = 0, max = 0;
+  let startY = e.clientY, startScroll = list.scrollTop;
+  let y = startY, to = from, moved = false, raf = 0;
+  const shift = (b, px) => { for (const n of b.els) n.style.transform = px ? `translateY(${px}px)` : ''; };
+  L.drag = true;
+  grip.setPointerCapture(e.pointerId);
+  list.classList.add('sorting');
+  me.els[0].classList.add('dragging');
+
+  // An open folder folds up while it's dragged, so it lands where the finger is.
+  const begin = () => {
+    moved = true;
+    const wasTop = me.top;
+    for (const n of me.els.slice(1)) n.remove();
+    blocks = siblingBlocks(id);
+    me = blocks[from];
+    startY += me.top - wasTop; // the list may have scrolled when it got shorter
+    startScroll = list.scrollTop;
+    const last = blocks[blocks.length - 1];
+    min = blocks[0].top - me.top;
+    max = last.top + last.height - (me.top + me.height);
+  };
+  const place = () => {
+    const dy = Math.max(min, Math.min(max, y - startY + list.scrollTop - startScroll));
+    const top = me.top + dy, bottom = top + me.height;
+    to = from;
+    blocks.forEach((b, i) => {
+      if (i === from) return;
+      const mid = b.top + b.height / 2;
+      const by = i < from && top < mid ? me.height : i > from && bottom > mid ? -me.height : 0;
+      if (by > 0) to--; else if (by < 0) to++;
+      shift(b, by);
+    });
+    shift(me, dy);
+  };
+  // keep scrolling while held near the top or bottom edge
+  const edge = () => {
+    raf = requestAnimationFrame(edge);
+    const box = list.getBoundingClientRect(), zone = 70;
+    const push = y < box.top + zone ? y - box.top - zone : y > box.bottom - zone ? y - box.bottom + zone : 0;
+    if (!moved || !push) return;
+    const was = list.scrollTop;
+    list.scrollTop += Math.max(-14, Math.min(14, push / 5));
+    if (list.scrollTop !== was) place();
+  };
+  const move = (ev) => {
+    if (ev.pointerId !== e.pointerId) return;
+    y = ev.clientY;
+    if (!moved && Math.abs(y - startY) < 4) return;
+    if (!moved) begin();
+    place();
+  };
+  const end = async (ev) => {
+    if (ev.pointerId !== e.pointerId) return;
+    cancelAnimationFrame(raf);
+    for (const t of ['pointermove', 'pointerup', 'pointercancel']) grip.removeEventListener(t, t === 'pointermove' ? move : end);
+    const drop = ev.type === 'pointerup' && moved && to !== from;
+    try { if (drop) await store.placeItem(id, to); }
+    catch (err) { console.warn('rearrange', err); toast("Couldn't save the new order. Try again."); }
+    if (ev.type === 'pointerup' && !moved) toast('Hold this handle and drag up or down to rearrange.');
+    lib.drag = false;
+    list.classList.remove('sorting');
+    if (L === lib) render();
+  };
+  grip.addEventListener('pointermove', move);
+  grip.addEventListener('pointerup', end);
+  grip.addEventListener('pointercancel', end);
+  raf = requestAnimationFrame(edge);
+}
+
+async function gripKey(e, id) {
+  const step = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
+  if (!step || !L || L.drag) return;
+  e.preventDefault();
+  const at = siblingBlocks(id).findIndex((b) => b.id === id);
+  await store.placeItem(id, at + step);
+  await render();
+  L && L.list.querySelector(`.row[data-id="${id}"] .row-grip`)?.focus();
 }
 
 // ---------------------------------------------------------------- coming up (notes with a due date)

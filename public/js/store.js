@@ -169,8 +169,87 @@ export async function moveItem(id, newParentId) {
   const items = await allItems();
   if (newParentId && isWithin(items, newParentId, id)) throw new Error("Can't move something inside itself.");
   const item = items.find((i) => i.id === id);
+  if ((item.parentId || null) !== (newParentId || null)) delete item.order; // its old spot means nothing in the new place
   item.parentId = newParentId || null;
   return saveItem(item);
+}
+
+// ---------- your own order ----------
+// A list stays automatic (folders A-Z, then newest notes) until something in it is dragged.
+// From then on each item in that list has an `order` number and stays where it was put.
+const ORDER_GAP = 1024;
+const hasOrder = (i) => Number.isFinite(i.order);
+
+const autoSort = (a, b) => {
+  if (a.type !== b.type) return a.type === 'folder' ? -1 : 1;
+  // ignore a leading emoji (starter notebooks) so folders sort by their words
+  const words = (t) => t.replace(/^[^\p{L}\p{N}]+/u, '');
+  if (a.type === 'folder') return words(a.title).localeCompare(words(b.title), undefined, { sensitivity: 'base', numeric: true });
+  return editedAt(b) - editedAt(a);
+};
+
+/** Everything directly inside `parentId` (null = top level), in the order it should be shown. */
+export function childrenOf(items, parentId) {
+  const kids = items.filter((i) => !i.deletedAt && (i.parentId || null) === (parentId || null));
+  const placed = kids.filter(hasOrder).sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : 1));
+  if (!placed.length) return kids.sort(autoSort);
+  // Things added since: new folders go after the last folder, new notes just above the first note.
+  const fresh = kids.filter((i) => !hasOrder(i)).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  const lastFolder = placed.findLastIndex((i) => i.type === 'folder');
+  placed.splice(lastFolder + 1, 0, ...fresh.filter((i) => i.type === 'folder'));
+  const firstNote = placed.findIndex((i) => i.type !== 'folder');
+  placed.splice(firstNote < 0 ? placed.length : firstNote, 0, ...fresh.filter((i) => i.type !== 'folder'));
+  return placed;
+}
+
+/** When a note was last really changed (rearranging the list doesn't count). */
+export function editedAt(item) {
+  return (item.sortedAt && item.sortedAt === item.updatedAt ? item.editedAt : item.updatedAt) || 0;
+}
+
+// Backup only copies records whose updatedAt is newer, so a re-sort has to bump it too.
+async function saveSorted(changed) {
+  if (!changed.length) return;
+  const now = Date.now();
+  for (const it of changed) {
+    it.editedAt = editedAt(it);
+    it.updatedAt = now;
+    it.sortedAt = now;
+  }
+  await db.batch(changed.flatMap((it) => [{ store: 'items', value: it }, dirty('item', it.id)]));
+  emit('items-changed', { id: changed[0].id });
+}
+
+/** Put `id` at position `index` among the things it sits beside. */
+export async function placeItem(id, index) {
+  const items = await allItems();
+  const item = items.find((i) => i.id === id);
+  if (!item || item.deletedAt) return;
+  const list = childrenOf(items, item.parentId);
+  const from = list.indexOf(item);
+  const to = Math.max(0, Math.min(list.length - 1, index));
+  if (from === to) return;
+  list.splice(from, 1);
+  const before = list[to - 1], after = list[to];
+  list.splice(to, 0, item);
+  if (list.every((i) => i === item || hasOrder(i))) {
+    // usual case: only the moved item changes
+    const order = !before ? after.order - ORDER_GAP : !after ? before.order + ORDER_GAP : (before.order + after.order) / 2;
+    if ((!before || order > before.order) && (!after || order < after.order)) {
+      item.order = order;
+      return saveSorted([item]);
+    }
+  }
+  const changed = list.filter((it, i) => it.order !== i * ORDER_GAP);
+  list.forEach((it, i) => { it.order = i * ORDER_GAP; });
+  return saveSorted(changed);
+}
+
+/** Forget the hand-made order of one list. */
+export async function sortAutomatically(parentId) {
+  const changed = (await allItems()).filter((i) => (i.parentId || null) === (parentId || null) && hasOrder(i));
+  for (const it of changed) delete it.order;
+  return saveSorted(changed);
 }
 
 function descendants(items, id) {
@@ -207,7 +286,7 @@ export async function restoreItem(id) {
   const all = [item, ...descendants(items, id).filter((d) => d.deletedAt === stamp)];
   // If its parent is still deleted, bring it back to the top level.
   const parent = item.parentId && items.find((i) => i.id === item.parentId);
-  if (parent && parent.deletedAt) item.parentId = null;
+  if (parent && parent.deletedAt) { item.parentId = null; delete item.order; }
   const ops = [];
   for (const it of all) {
     delete it.deletedAt;
