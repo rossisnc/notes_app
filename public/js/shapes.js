@@ -219,7 +219,14 @@ export function recognize(pts) {
 
 // ---------- scratch-out ----------
 
-/** Does this stroke look like a back-and-forth scribble (a scratch-out)? */
+// Letters like a, g, y and m double back on themselves too, so a scratch-out has to be unmistakable:
+// at least six long passes over the same spot. The tallest letters (m, w) make five at most.
+const SCRATCH_MIN_REVERSALS = 5;
+// Joined-up writing ("mm", "aya") goes up and down a lot, so mostly vertical scribbles need more passes.
+const SCRATCH_MIN_REVERSALS_VERTICAL = 8;
+const SCRATCH_MIN_RANGE = 36; // page units, roughly 4 mm on an iPad
+
+/** Does this stroke look like a deliberate back-and-forth scribble (a scratch-out)? */
 export function looksLikeScratch(pts) {
   const P = toXY(pts);
   if (P.length < 12) return false;
@@ -230,9 +237,9 @@ export function looksLikeScratch(pts) {
   const ux = Math.cos(theta), uy = Math.sin(theta);
   const s = P.map((q) => (q.x - c.x) * ux + (q.y - c.y) * uy);
   const range = Math.max(...s) - Math.min(...s);
-  if (range < 24) return false;
-  // Count direction reversals along the main axis that travel a decent distance.
-  const T = 0.3 * range;
+  if (range < SCRATCH_MIN_RANGE) return false;
+  // Count direction reversals along the main axis that travel most of its length.
+  const T = 0.5 * range;
   let reversals = 0, dir = 0, hi = s[0], lo = s[0];
   for (let i = 1; i < s.length; i++) {
     const v = s[i];
@@ -243,7 +250,8 @@ export function looksLikeScratch(pts) {
       if (v > hi) hi = v; else if (hi - v > T) { reversals++; dir = -1; lo = v; }
     } else if (v < lo) lo = v; else if (v - lo > T) { reversals++; dir = 1; hi = v; }
   }
-  return reversals >= 3 && pathLength(P) > 3.2 * range;
+  const steep = Math.abs(uy) > 0.8;
+  return reversals >= (steep ? SCRATCH_MIN_REVERSALS_VERTICAL : SCRATCH_MIN_REVERSALS);
 }
 
 function convexHull(P) {
@@ -267,7 +275,10 @@ export function inPoly(p, poly) {
   return inside;
 }
 
-/** Which existing strokes does this scribble cover? Returns indexes. */
+/**
+ * Which existing strokes does this scribble cover? Returns indexes.
+ * Brushing against a neighbour isn't enough: the ink must be mostly under the scribble, or crossed several times.
+ */
 export function scratchTargets(scratchPts, strokes) {
   const S = toXY(scratchPts);
   const hull = convexHull(S);
@@ -281,12 +292,13 @@ export function scratchTargets(scratchPts, strokes) {
     let inside = 0;
     for (const q of P) if (inPoly(q, hull)) inside++;
     const frac = inside / P.length;
-    let crosses = false;
+    let crossings = 0;
     outer: for (let i = 1; i < P.length; i += 1) {
       for (let j = 1; j < S.length; j += 1) {
-        if (segIntersect(P[i - 1], P[i], S[j - 1], S[j])) { crosses = true; break outer; }
+        if (segIntersect(P[i - 1], P[i], S[j - 1], S[j]) && ++crossings >= 3) break outer;
       }
     }
+    const crosses = crossings >= 3;
     const small = sb.w * sb.h <= 4 * hullArea;
     if (frac >= 0.5 || (crosses && (small || frac >= 0.3))) hits.push(idx);
   });

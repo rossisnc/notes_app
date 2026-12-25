@@ -1,6 +1,6 @@
 // Offline support: the app's own files are cached so Brain Dump opens with no signal.
 // Strategy: serve from cache instantly, refresh the cache in the background (new versions show up next launch).
-const CACHE = 'braindump-v3';
+const CACHE = 'braindump-v4';
 const CORE = [
   '/', '/css/app.css', '/manifest.webmanifest',
   '/js/main.js', '/js/db.js', '/js/store.js', '/js/ui.js', '/js/ink.js', '/js/shapes.js', '/js/templates.js',
