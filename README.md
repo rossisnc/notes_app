@@ -12,7 +12,7 @@ It's an installable web app (no App Store). It runs offline on the iPad and back
 - **Select tool.** Lasso ink (or tap one stroke), then drag to move, drag a corner to resize, or tap a colour / trash on the bar above it.
 - **Copy, cut & paste.** Copy or Cut on the selection bar, go to any page of any note, and tap Paste (clipboard button in the top bar). The copy lands in the middle of what you can see, already selected so you can drag it into place.
 - **Due dates & Coming up.** Tap the calendar next to a note's title (or ⋯ → Add a due date in the list). Dated notes show at the top of the notes list under "Coming up": Overdue, Today, Next 7 days, Later. Tap Done to take one off.
-- **Scratch-out erase.** Scribble back and forth over ink to delete it. There's also an eraser button.
+- **Scratch-out erase.** Scribble back and forth over ink (at least 6 passes, so letters like a, g and y never trigger it) to delete it. There's also an eraser button.
 - **Shape snapping.** Draw a line, circle, rectangle, triangle or star and hold the Pencil still for a moment.
 - **Undo / redo.** Use the buttons, or tap with two fingers.
 - **Starter notebooks.** One tap adds ready-made folders (To-Buy, Recipes, Meal Planning, To-Do, Gift Ideas, Business Ideas, Travel Plans, Remember This). Each remembers a page style, so new notes inside open straight onto it. Any folder can get one: ⋯ → Set a page style for new notes.

@@ -88,6 +88,30 @@ await page.click('[aria-label="Redo"]');
 await page.waitForTimeout(900);
 check('redo re-applies', (await strokeCount()) === 1);
 
+// letters that double back on themselves must not count as a scratch-out, even when they touch other ink
+{
+  const before = await strokeCount();
+  const at = (pts, x, y, s) => pts.map(([px, py]) => [x + px * s, y + py * s]);
+  const letters = {
+    a: [[.75, .15], [.4, 0], [.05, .45], [.3, 1], [.75, .6], [.8, .05], [.78, .6], [.85, 1], [1, .9]],
+    g: [[.75, .15], [.35, 0], [0, .45], [.35, .95], [.78, .5], [.8, 0], [.7, 1.6], [.3, 1.9], [.1, 1.5], [1.1, .8]],
+    y: [[0, 0], [.1, .8], [.45, .9], [.8, 0], [.7, 1.5], [.3, 1.9], [.1, 1.5], [1.1, .8]],
+    m: [[0, 0], [0, 1], [.05, .2], [.3, 0], [.45, .3], [.45, 1], [.5, .2], [.75, 0], [.9, .3], [.9, 1]],
+  };
+  let n = 0;
+  for (const s of [18, 30]) {
+    let x = b.x + 120;
+    const y = b.y + 330 + (s - 18) * 5;
+    for (const k of 'magymgyamg') { await draw(at(letters[k], x, y, s)); x += s * 0.8; n++; }
+  }
+  await page.waitForTimeout(900);
+  const added = (await strokeCount()) - before;
+  check('letters a, g, y, m never erase', added === n, `kept=${added}/${n}`);
+  for (let i = 0; i < n; i++) await page.click('[aria-label="Undo"]');
+  await page.waitForTimeout(900);
+  check('undo clears the test letters', (await strokeCount()) === before);
+}
+
 // draw a wobbly circle and hold → snaps to a circle
 const circle = [];
 for (let i = 0; i <= 60; i++) { const t = (i / 60) * Math.PI * 2; circle.push([b.x + 250 + Math.cos(t) * (80 + Math.sin(t * 5) * 4), b.y + 520 + Math.sin(t) * (78 + Math.cos(t * 3) * 4)]); }
