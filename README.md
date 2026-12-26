@@ -7,6 +7,7 @@ It's an installable web app (no App Store). It runs offline on the iPad and back
 ## What it does
 
 - **Notes & folders list.** A simple list of folders, sub-folders, notes and sub-notes. Notes can sit outside folders too. Deleted items stay in "Recently deleted" for 30 days.
+- **Your own order.** Drag the handle (three lines) at the end of any row to rearrange folders, or the notes inside a folder. Lists you haven't touched sort themselves (folders A to Z, then newest notes); ⋯ → Sort this list automatically again undoes a hand-made order. To put something in a different folder, use ⋯ → Move to.
 - **One pen.** Three thicknesses and 7 ink colours (black, white, aqua, green, lavender, pink, hot pink). The Pencil writes and your finger scrolls.
 - **Tap-to-tick boxes.** On the checklist pages and Lemon Week, tap a printed box or circle to tick it; ⋯ → "Uncheck all" resets a list for reuse.
 - **Select tool.** Lasso ink (or tap one stroke), then drag to move, drag a corner to resize, or tap a colour / trash on the bar above it.
